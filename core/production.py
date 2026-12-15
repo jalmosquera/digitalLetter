@@ -5,6 +5,7 @@ To use: Set environment variable DJANGO_SETTINGS_MODULE=core.production
 """
 
 from .settings import *
+from django.core.exceptions import ImproperlyConfigured
 import dj_database_url
 import os
 import sys
@@ -31,17 +32,20 @@ if not SECRET_KEY or SECRET_KEY == 'django-insecure-CHANGE-THIS-IN-PRODUCTION':
 # Get allowed hosts from environment variable
 allowed_hosts = os.environ.get('ALLOWED_HOSTS', '.railway.app')
 ALLOWED_HOSTS = [h.strip() for h in allowed_hosts.split(',') if h.strip()]
+if 'healthcheck.railway.app' not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append('healthcheck.railway.app')
 
 # Database configuration with Railway PostgreSQL
 database_url = os.environ.get('DATABASE_URL')
-if database_url:
-    DATABASES = {
-        'default': dj_database_url.config(
-            default=database_url,
-            conn_max_age=600,
-            conn_health_checks=True,
-        )
-    }
+if not database_url or not database_url.startswith(('postgres://', 'postgresql://')):
+    raise ImproperlyConfigured('Production requires a PostgreSQL DATABASE_URL.')
+DATABASES = {
+    'default': dj_database_url.config(
+        default=database_url,
+        conn_max_age=600,
+        conn_health_checks=True,
+    )
+}
 
 # Static files configuration for production
 STATIC_ROOT = os.path.join(BASE_DIR, 'staticfiles')
@@ -57,6 +61,8 @@ MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
 # Trust Railway's proxy SSL header
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 SECURE_SSL_REDIRECT = True
+# Railway probes the service directly. Only the read-only probe accepts plain HTTP.
+SECURE_REDIRECT_EXEMPT = [r'^health/$']
 SESSION_COOKIE_SECURE = True
 CSRF_COOKIE_SECURE = True
 SECURE_BROWSER_XSS_FILTER = True
